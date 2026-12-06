@@ -1,209 +1,80 @@
-name: Gen from Source (Matrix)
+name: Gen from source (one library)
 
-# Run papyri gen against specific tagged releases cloned from upstream repos.
+# Reusable workflow: build the papyri bundle for one (library, tag) pair and,
+# when `upload` is true, upload it. Called once per pair by
+# build-all-projects.yml, which holds the schedule and the library list.
 #
-# A `prepare` job explodes the per-library config (which carries a list of
-# tags) into one matrix entry per (lib, tag) pair.  The `gen` job then runs
-# each entry as an independent parallel runner, so builds for different tags
-# of the same library do not block each other.
-#
-# To add a library or change a pinned tag, edit the JSON in the
-# "Build matrix" step of the `prepare` job below.
-#
-# Per-library fields:
-#   lib          display name used in step / artifact names
-#   repo         upstream git URL to clone
-#   tags         list of git tags; each becomes a separate parallel job
-#   clone_dir    subdirectory under $HOME/dev/ to clone into
-#   config       path to the papyri .toml config inside this repo
-#   gen_flags    extra flags forwarded to papyri gen (space-separated, optional)
-#   install_cmd  custom shell command to install the library after cloning
-#                ($CLONE_DIR is pre-set); default: uv pip install --system "$CLONE_DIR"
-#   pypi_name    PyPI package name; if set and the tag is a plain release
-#                (e.g. v2.4.4, 9.3.0), the wheel is installed from PyPI instead
-#                of building from source, skipping install_cmd entirely
-#   upload       true to send this library's bundles to the viewer (optional).
-#                Only set it for projects the viewer has registered
-#                carreau/papyri + gen-from-source.yml as a trusted publisher
-#                for (/settings -> Trusted publishers); others get a 403.
-#
-# Uploading: the `upload` job sends the bundles of every library marked
-# `"upload": true` to $PAPYRI_UPLOAD_URL (repository variable; default
-# https://papyri.dev/api/bundle) using GitHub OIDC trusted publishing, with no
-# stored secret. It runs on Carreau/papyri, and on any other repository only
-# when that variable is set there, so other forks just produce artifacts.
+# Uploading uses GitHub OIDC trusted publishing, with no stored secret. The
+# token's job_workflow_ref names THIS file, so on the viewer register
+# carreau/papyri + gen-from-source.yml as a trusted publisher for each
+# project marked for upload (/settings -> Trusted publishers). The target is
+# $PAPYRI_UPLOAD_URL (repository variable; default
+# https://papyri.dev/api/bundle). Uploads run on Carreau/papyri, and on any
+# other repository only when that variable is set there, so other forks just
+# produce artifacts.
 
 on:
-  workflow_dispatch:
-  schedule:
-    # Weekly on Monday at 03:00 UTC — keeps pinned tags from rotting silently.
-    - cron: '0 3 * * 1'
+  workflow_call:
+    inputs:
+      lib:
+        description: Display name used in step / artifact names
+        type: string
+        required: true
+      repo:
+        description: Upstream git URL to clone
+        type: string
+        required: true
+      tag:
+        description: Git tag or branch to build
+        type: string
+        required: true
+      clone_dir:
+        description: Subdirectory under $HOME/dev/ to clone into
+        type: string
+        required: true
+      config:
+        description: Path to the papyri .toml config inside this repo
+        type: string
+        required: true
+      gen_flags:
+        description: Extra flags forwarded to papyri gen
+        type: string
+        required: false
+        default: ''
+      install_cmd:
+        description: Custom install command ($CLONE_DIR is pre-set)
+        type: string
+        required: false
+        default: ''
+      pypi_name:
+        description: PyPI name; plain release tags install the wheel from PyPI
+        type: string
+        required: false
+        default: ''
+      extra_deps:
+        description: Extra packages to install after the library
+        type: string
+        required: false
+        default: ''
+      upload:
+        description: Upload the bundle to $PAPYRI_UPLOAD_URL
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
 
 jobs:
 
-  # ---------------------------------------------------------------------------
-  # Explode per-library configs (which carry a tags list) into one matrix entry
-  # per (lib, tag) pair so that each combination runs as a parallel job.
-  # ---------------------------------------------------------------------------
-  prepare:
-    runs-on: ubuntu-latest
-    outputs:
-      matrix: ${{ steps.build-matrix.outputs.matrix }}
-    steps:
-      - name: Build matrix
-        id: build-matrix
-        run: |
-          # $CLONE_DIR below is intentionally literal: it's passed through
-          # JSON as a string and eval'd by the install step further down.
-          # shellcheck disable=SC2016
-          libs='[
-            {
-              "lib": "papyri",
-              "repo": "https://github.com/Carreau/papyri.git",
-              "tags": ["main"],
-              "clone_dir": "papyri",
-              "config": "examples/papyri.toml",
-              "gen_flags": "",
-              "install_cmd": "",
-              "pypi_name": "papyri",
-              "upload": true
-            },
-            {
-              "lib": "IPython",
-              "repo": "https://github.com/ipython/ipython.git",
-              "tags": ["9.3.0","9.5.0","9.10.0","9.11.0","9.12.0","9.13.0","9.19.1", "main"],
-              "clone_dir": "IPython",
-              "config": "examples/IPython.toml",
-              "gen_flags": "",
-              "install_cmd": "",
-              "pypi_name": "ipython",
-              "upload": true
-            },
-            {
-              "lib": "numpy",
-              "repo": "https://github.com/numpy/numpy.git",
-              "tags": ["v2.4.4", "v2.5.5"],
-              "clone_dir": "numpy",
-              "config": "examples/numpy.toml",
-              "install_cmd": "bash examples/build_numpy.sh \"$CLONE_DIR\"",
-              "pypi_name": "numpy",
-              "upload": true
-            },
-            {
-              "lib": "scipy",
-              "repo": "https://github.com/scipy/scipy.git",
-              "tags": ["v1.18.1", "main"],
-              "clone_dir": "scipy",
-              "config": "examples/scipy.toml",
-              "gen_flags": "--no-infer",
-              "install_cmd": "bash examples/build_scipy.sh \"$CLONE_DIR\"",
-              "pypi_name": "scipy",
-              "extra_deps": "matplotlib pooch"
-            },
-            {
-              "lib": "astropy",
-              "repo": "https://github.com/astropy/astropy.git",
-              "tags": ["v8.0.3"],
-              "clone_dir": "astropy",
-              "config": "examples/astropy.toml",
-              "gen_flags": "",
-              "install_cmd": "",
-              "pypi_name": "astropy"
-            },
-            {
-              "lib": "traitlets",
-              "repo": "https://github.com/ipython/traitlets.git",
-              "tags": ["v5.16.1", "main"],
-              "clone_dir": "traitlets",
-              "config": "examples/traitlets.toml",
-              "gen_flags": "",
-              "install_cmd": "",
-              "pypi_name": "traitlets"
-            },
-            {
-              "lib": "ipykernel",
-              "repo": "https://github.com/ipython/ipykernel.git",
-              "tags": ["v7.4.0", "main"],
-              "clone_dir": "ipykernel",
-              "config": "examples/ipykernel.toml",
-              "gen_flags": "",
-              "install_cmd": "",
-              "pypi_name": "ipykernel"
-            },
-            {
-              "lib": "jupyter_core",
-              "repo": "https://github.com/jupyter/jupyter_core.git",
-              "tags": ["v5.9.1", "main"],
-              "clone_dir": "jupyter_core",
-              "config": "examples/jupyter_core.toml",
-              "gen_flags": "",
-              "install_cmd": "",
-              "pypi_name": "jupyter-core"
-            },
-            {
-              "lib": "jupyter_client",
-              "repo": "https://github.com/jupyter/jupyter_client.git",
-              "tags": ["v8.10.0", "main"],
-              "clone_dir": "jupyter_client",
-              "config": "examples/jupyter_client.toml",
-              "gen_flags": "",
-              "install_cmd": "",
-              "pypi_name": "jupyter-client"
-            },
-            {
-              "lib": "nbformat",
-              "repo": "https://github.com/jupyter/nbformat.git",
-              "tags": ["v5.11.1", "main"],
-              "clone_dir": "nbformat",
-              "config": "examples/nbformat.toml",
-              "gen_flags": "",
-              "install_cmd": "",
-              "pypi_name": "nbformat"
-            },
-            {
-              "lib": "scikit-image",
-              "repo": "https://github.com/scikit-image/scikit-image.git",
-              "tags": ["v0.26.0", "main"],
-              "clone_dir": "scikit-image",
-              "config": "examples/skimage.toml",
-              "gen_flags": "",
-              "install_cmd": "uv pip install --system meson-python ninja cython pythran numpy && uv pip install --system --no-build-isolation \"$CLONE_DIR\"",
-              "pypi_name": "scikit-image"
-            }
-          ]'
-          matrix=$(echo "$libs" | jq -c '{
-            include: [
-              .[] | . as $lib | .tags[] | {
-                lib:         $lib.lib,
-                repo:        $lib.repo,
-                tag:         .,
-                clone_dir:   $lib.clone_dir,
-                config:      $lib.config,
-                gen_flags:   $lib.gen_flags,
-                install_cmd: $lib.install_cmd,
-                pypi_name:   $lib.pypi_name,
-                extra_deps:  ($lib.extra_deps // ""),
-                upload:      ($lib.upload // false)
-              }
-            ]
-          }')
-          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
-
-  # ---------------------------------------------------------------------------
-  # One runner per (lib, tag) pair — all run in parallel.
-  # ---------------------------------------------------------------------------
+  # Builds run third-party library code (install, examples), so this job never
+  # gets id-token: write.
   gen:
-    needs: prepare
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     env:
       COLUMNS: "300"
-    strategy:
-      fail-fast: false
-      matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
-
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -221,22 +92,22 @@ jobs:
           uv pip install --system -r requirements-dev.txt
           uv pip install --system -e .
 
-      - name: Clone ${{ matrix.lib }} at ${{ matrix.tag }}
+      - name: Clone ${{ inputs.lib }} at ${{ inputs.tag }}
         env:
-          REPO: ${{ matrix.repo }}
-          TAG: ${{ matrix.tag }}
-          CLONE_SUBDIR: ${{ matrix.clone_dir }}
+          REPO: ${{ inputs.repo }}
+          TAG: ${{ inputs.tag }}
+          CLONE_SUBDIR: ${{ inputs.clone_dir }}
         run: |
           mkdir -p "$HOME/dev"
           git clone --depth=1 --branch "$TAG" "$REPO" "$HOME/dev/$CLONE_SUBDIR"
 
-      - name: Install ${{ matrix.lib }}
+      - name: Install ${{ inputs.lib }}
         env:
-          CLONE_SUBDIR: ${{ matrix.clone_dir }}
-          INSTALL_CMD: ${{ matrix.install_cmd }}
-          PYPI_NAME: ${{ matrix.pypi_name }}
-          TAG: ${{ matrix.tag }}
-          EXTRA_DEPS: ${{ matrix.extra_deps }}
+          CLONE_SUBDIR: ${{ inputs.clone_dir }}
+          INSTALL_CMD: ${{ inputs.install_cmd }}
+          PYPI_NAME: ${{ inputs.pypi_name }}
+          TAG: ${{ inputs.tag }}
+          EXTRA_DEPS: ${{ inputs.extra_deps }}
         run: |
           CLONE_DIR="$HOME/dev/$CLONE_SUBDIR"
           # Pure release tags (e.g. 9.3.0, v2.4.4) — try a pre-built wheel from
@@ -263,10 +134,10 @@ jobs:
             uv pip install --system ${EXTRA_DEPS}
           fi
 
-      - name: Gen ${{ matrix.lib }} ${{ matrix.tag }}
+      - name: Gen ${{ inputs.lib }} ${{ inputs.tag }}
         env:
-          CONFIG: ${{ matrix.config }}
-          GEN_FLAGS: ${{ matrix.gen_flags }}
+          CONFIG: ${{ inputs.config }}
+          GEN_FLAGS: ${{ inputs.gen_flags }}
         run: |
           rm -rf ~/.papyri/data/*
           read -ra flags <<< "$GEN_FLAGS"
@@ -276,46 +147,18 @@ jobs:
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
-          name: gen-source-${{ matrix.lib }}-${{ matrix.tag }}
+          name: gen-source-${{ inputs.lib }}-${{ inputs.tag }}
           path: ~/.papyri/data/*.papyri
 
-      # Second copy under a separate prefix so the upload job can pick out
-      # exactly the libraries marked for upload.
-      - if: ${{ matrix.upload }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
-        with:
-          name: to-upload-${{ matrix.lib }}-${{ matrix.tag }}
-          path: ~/.papyri/data/*.papyri
 
   # ---------------------------------------------------------------------------
-  # Collect all per-(lib, tag) artifacts into a single downloadable bundle.
-  # Runs after all matrix jobs regardless of individual failures.
-  # ---------------------------------------------------------------------------
-  collect:
-    needs: gen
-    if: always()
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
-        with:
-          pattern: gen-source-*
-          path: all-artifacts/
-          merge-multiple: true
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
-        with:
-          name: gen-source-all
-          path: all-artifacts/
-
-  # ---------------------------------------------------------------------------
-  # Upload the bundles marked for upload to $PAPYRI_UPLOAD_URL via trusted
-  # publishing. This is the only job with `id-token: write`, and it runs no
-  # third-party library code (the gen jobs above do), so nothing built from
-  # an upstream repository can mint an upload token.
+  # Upload this bundle via trusted publishing. The only job with
+  # `id-token: write`; it runs no third-party library code, so nothing built
+  # from an upstream repository can mint an upload token.
   # ---------------------------------------------------------------------------
   upload:
     needs: gen
-    if: ${{ !cancelled() && (github.repository == 'Carreau/papyri' || vars.PAPYRI_UPLOAD_URL != '') }}
+    if: ${{ inputs.upload && (github.repository == 'Carreau/papyri' || vars.PAPYRI_UPLOAD_URL != '') }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -336,9 +179,8 @@ jobs:
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
-          pattern: to-upload-*
+          name: gen-source-${{ inputs.lib }}-${{ inputs.tag }}
           path: bundles/
-          merge-multiple: true
 
       - name: Upload bundles
         env:

@@ -88,8 +88,7 @@ export interface GithubOidcClaims {
 }
 
 export type OidcVerifyResult =
-  | { ok: true; claims: GithubOidcClaims }
-  | { ok: false; error: string };
+  { ok: true; claims: GithubOidcClaims } | { ok: false; error: string };
 
 /**
  * Cheap shape test used by the upload endpoint to tell an OIDC token apart

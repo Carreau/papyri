@@ -22,14 +22,16 @@ name: Gen from Source (Matrix)
 #   pypi_name    PyPI package name; if set and the tag is a plain release
 #                (e.g. v2.4.4, 9.3.0), the wheel is installed from PyPI instead
 #                of building from source, skipping install_cmd entirely
+#   upload       true to send this library's bundles to the viewer (optional).
+#                Only set it for projects the viewer has registered
+#                carreau/papyri + gen-from-source.yml as a trusted publisher
+#                for (/settings -> Trusted publishers); others get a 403.
 #
-# Uploading: when the repository variable PAPYRI_UPLOAD_URL is set (e.g.
-# https://papyri.dev/api/bundle), the `upload` job sends every built bundle
-# there with GitHub OIDC trusted publishing — no stored secret. On the viewer,
-# register this repository + `gen-from-source.yml` as a trusted publisher for
-# each library listed below (one row per project); a bundle whose project has
-# no such row is refused. Without the variable (e.g. on forks) the job is
-# skipped and the run only produces artifacts.
+# Uploading: the `upload` job sends the bundles of every library marked
+# `"upload": true` to $PAPYRI_UPLOAD_URL (repository variable; default
+# https://papyri.dev/api/bundle) using GitHub OIDC trusted publishing, with no
+# stored secret. It runs on Carreau/papyri, and on any other repository only
+# when that variable is set there, so other forks just produce artifacts.
 
 on:
   workflow_dispatch:
@@ -66,7 +68,8 @@ jobs:
               "config": "examples/papyri.toml",
               "gen_flags": "",
               "install_cmd": "",
-              "pypi_name": "papyri"
+              "pypi_name": "papyri",
+              "upload": true
             },
             {
               "lib": "IPython",
@@ -76,7 +79,8 @@ jobs:
               "config": "examples/IPython.toml",
               "gen_flags": "",
               "install_cmd": "",
-              "pypi_name": "ipython"
+              "pypi_name": "ipython",
+              "upload": true
             },
             {
               "lib": "numpy",
@@ -85,7 +89,8 @@ jobs:
               "clone_dir": "numpy",
               "config": "examples/numpy.toml",
               "install_cmd": "bash examples/build_numpy.sh \"$CLONE_DIR\"",
-              "pypi_name": "numpy"
+              "pypi_name": "numpy",
+              "upload": true
             },
             {
               "lib": "scipy",
@@ -180,7 +185,8 @@ jobs:
                 gen_flags:   $lib.gen_flags,
                 install_cmd: $lib.install_cmd,
                 pypi_name:   $lib.pypi_name,
-                extra_deps:  ($lib.extra_deps // "")
+                extra_deps:  ($lib.extra_deps // ""),
+                upload:      ($lib.upload // false)
               }
             ]
           }')
@@ -273,6 +279,14 @@ jobs:
           name: gen-source-${{ matrix.lib }}-${{ matrix.tag }}
           path: ~/.papyri/data/*.papyri
 
+      # Second copy under a separate prefix so the upload job can pick out
+      # exactly the libraries marked for upload.
+      - if: ${{ matrix.upload }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: to-upload-${{ matrix.lib }}-${{ matrix.tag }}
+          path: ~/.papyri/data/*.papyri
+
   # ---------------------------------------------------------------------------
   # Collect all per-(lib, tag) artifacts into a single downloadable bundle.
   # Runs after all matrix jobs regardless of individual failures.
@@ -294,14 +308,14 @@ jobs:
           path: all-artifacts/
 
   # ---------------------------------------------------------------------------
-  # Upload all built bundles to the viewer at $PAPYRI_UPLOAD_URL via trusted
+  # Upload the bundles marked for upload to $PAPYRI_UPLOAD_URL via trusted
   # publishing. This is the only job with `id-token: write`, and it runs no
   # third-party library code (the gen jobs above do), so nothing built from
   # an upstream repository can mint an upload token.
   # ---------------------------------------------------------------------------
   upload:
     needs: gen
-    if: ${{ !cancelled() && vars.PAPYRI_UPLOAD_URL != '' }}
+    if: ${{ !cancelled() && (github.repository == 'Carreau/papyri' || vars.PAPYRI_UPLOAD_URL != '') }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -322,11 +336,11 @@ jobs:
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
-          pattern: gen-source-*
+          pattern: to-upload-*
           path: bundles/
           merge-multiple: true
 
       - name: Upload bundles
         env:
-          PAPYRI_UPLOAD_URL: ${{ vars.PAPYRI_UPLOAD_URL }}
+          PAPYRI_UPLOAD_URL: ${{ vars.PAPYRI_UPLOAD_URL || 'https://papyri.dev/api/bundle' }}
         run: papyri upload --oidc bundles/*.papyri

@@ -260,6 +260,12 @@
   min-width: 16rem;
 }
 
+.ext-inv-hint {
+  font-weight: 400;
+  font-size: 0.8rem;
+  color: var(--color-muted, #666);
+}
+
 .ext-inv-btn {
   padding: 0.4rem 1rem;
   background: var(--color-accent, #2563eb);

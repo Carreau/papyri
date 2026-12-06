@@ -1,5 +1,15 @@
 import { useState } from "react";
 
+// Mirrors `normalizeWorkflowRef` in `lib/github-oidc.ts` (which the server
+// applies on save); duplicated here so this island does not pull node:crypto
+// into the client bundle. Returns null for input the server would reject.
+const WORKFLOW_DIR = ".github/workflows/";
+function previewWorkflowRef(value: string): string | null {
+  const trimmed = value.trim();
+  const file = trimmed.startsWith(WORKFLOW_DIR) ? trimmed.slice(WORKFLOW_DIR.length) : trimmed;
+  return /^[A-Za-z0-9._-]+\.ya?ml$/.test(file) ? WORKFLOW_DIR + file : null;
+}
+
 /** Row shape returned by `/api/oidc/publishers`. */
 export interface PanelPublisher {
   id: number;
@@ -139,14 +149,23 @@ export default function TrustedPublisherPanel({ initial, projects }: Props) {
             />
           </label>
           <label>
-            Workflow file
+            Workflow file name
             <input
               type="text"
               value={workflowRef}
               onChange={(e) => setWorkflowRef(e.target.value)}
               placeholder="docs.yml"
+              aria-describedby="trusted-publisher-workflow-hint"
               required
             />
+            <span id="trusted-publisher-workflow-hint" className="ext-inv-hint">
+              {workflowRef.trim() === ""
+                ? `File name in ${WORKFLOW_DIR} (a full path also works)`
+                : (() => {
+                    const ref = previewWorkflowRef(workflowRef);
+                    return ref ? `Saved as ${ref}` : `Not a .yml / .yaml file in ${WORKFLOW_DIR}`;
+                  })()}
+            </span>
           </label>
           <label>
             Environment (optional)
@@ -177,7 +196,7 @@ export default function TrustedPublisherPanel({ initial, projects }: Props) {
             <tr>
               <th>Project</th>
               <th>Repository</th>
-              <th>Workflow</th>
+              <th>Workflow path</th>
               <th>Environment</th>
               <th>Last used</th>
               <th />

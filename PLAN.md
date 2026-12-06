@@ -867,6 +867,15 @@ CI use the token path and pay their own compute.
   per-project tokens. PR doc previews are on hold (hosting user-generated
   content is a liability); if revived, only maintainer-triggered uploads, and
   not on top of this path as-is.
+- **Project names are matched case-sensitively.** An upload is authorized
+  by comparing the bundle's `module` (e.g. `IPython`) byte-for-byte with the
+  project name on the viewer (projects, memberships, scoped tokens, trusted
+  publishers). A project registered as `ipython` therefore refuses IPython's
+  bundles with a 403, and nothing in the UI warns about it. Decide whether
+  project names should be compared case-insensitively (or PEP 503
+  normalized, which would also fold `-`/`_`/`.`), and whether the bundle
+  `module` or the PyPI name is the canonical project identity. Until then,
+  create projects with the exact `module` spelling from the bundle.
 - **Staging eviction is launch-blocking under PR-preview load.** Every push
   to every PR of every enrolled repo uploads a bundle → unbounded storage.
   Needs TTL / auto-eviction, one staging slot per PR (replaced on push,
@@ -1333,7 +1342,8 @@ Findings are filed as open work above; what landed in this pass:
   repository + workflow (+ optional environment) to a project with the owner id
   pinned on first use; `PUT /api/bundle` gains an `oidc` principal scoped to
   the projects that list that workflow (one workflow may be registered for
-  several projects, e.g. `gen-from-source.yml`; no wildcard). Managed at `/settings` (`TrustedPublisherPanel.tsx`,
+  several projects, e.g. `gen-from-source.yml`, the reusable per-library
+  workflow called by `build-all-projects.yml`; no wildcard). Managed at `/settings` (`TrustedPublisherPanel.tsx`,
   `/api/oidc/publishers`), audience advertised at `/api/oidc/audience`,
   minted client-side by `papyri upload --oidc` (auto inside Actions).
   Reusable workflows from another repository are refused.

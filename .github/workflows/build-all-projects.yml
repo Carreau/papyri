@@ -12,6 +12,9 @@ name: Build all projects
 # To add a library or change a pinned tag, edit the JSON in the
 # "Build matrix" step of the `prepare` job below.
 #
+# To rebuild a single library, run the workflow by hand (Actions -> Build all
+# projects -> Run workflow) and fill in "library" with its `lib` name.
+#
 # Per-library fields:
 #   lib          display name used in step / artifact names
 #   repo         upstream git URL to clone
@@ -34,6 +37,14 @@ name: Build all projects
 
 on:
   workflow_dispatch:
+    inputs:
+      library:
+        description: >-
+          Rebuild only this library (its `lib` name below, case-insensitive,
+          e.g. IPython). Leave empty to rebuild all of them.
+        type: string
+        required: false
+        default: ''
   schedule:
     # Weekly on Monday at 03:00 UTC — keeps pinned tags from rotting silently.
     - cron: '0 3 * * 1'
@@ -54,6 +65,9 @@ jobs:
     steps:
       - name: Build matrix
         id: build-matrix
+        env:
+          # Empty on scheduled runs (no inputs) and when left blank by hand.
+          LIBRARY: ${{ inputs.library }}
         run: |
           # $CLONE_DIR below is intentionally literal: it's passed through
           # JSON as a string and eval'd by the install step further down.
@@ -173,6 +187,15 @@ jobs:
               "pypi_name": "scikit-image"
             }
           ]'
+          if [ -n "$LIBRARY" ]; then
+            libs_all="$libs"
+            libs=$(echo "$libs" | jq -c --arg want "$LIBRARY" \
+              'map(select((.lib | ascii_downcase) == ($want | ascii_downcase)))')
+            if [ "$libs" = "[]" ]; then
+              echo "::error::unknown library '$LIBRARY'; known: $(echo "$libs_all" | jq -r 'map(.lib) | join(", ")')"
+              exit 1
+            fi
+          fi
           matrix=$(echo "$libs" | jq -c '{
             include: [
               .[] | . as $lib | .tags[] | {

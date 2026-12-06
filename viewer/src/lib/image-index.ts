@@ -54,8 +54,7 @@ export async function collectBundleImages(
     for (const row of figureRows) {
       const node = JSON.parse(row.content) as Record<string, unknown>;
       const ref = node.value as
-        | { module?: string; version?: string; kind?: string; path?: string }
-        | undefined;
+        { module?: string; version?: string; kind?: string; path?: string } | undefined;
       if (ref?.kind === "assets" && ref.module && ref.version && ref.path) {
         const found: FoundImgNode = {
           kind: "Figure",

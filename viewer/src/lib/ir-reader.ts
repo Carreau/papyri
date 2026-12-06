@@ -324,16 +324,14 @@ export function collectNodes(
 // ---------------------------------------------------------------------------
 
 export type FoundImgNode =
-  | { kind: "Figure"; src: string; assetPath: string }
-  | { kind: "Image"; src: string; alt: string };
+  { kind: "Figure"; src: string; assetPath: string } | { kind: "Image"; src: string; alt: string };
 
 export function collectImages(node: unknown): FoundImgNode[] {
   const out: FoundImgNode[] = [];
   for (const n of collectNodes(node, new Set(["Figure", "Image"]))) {
     if (n.__type === "Figure") {
       const ref = (n as TypedNode).value as
-        | { module?: string; version?: string; kind?: string; path?: string }
-        | undefined;
+        { module?: string; version?: string; kind?: string; path?: string } | undefined;
       if (ref?.kind === "assets" && ref.module && ref.version && ref.path) {
         const assetPath = String(ref.path);
         out.push({

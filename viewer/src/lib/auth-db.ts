@@ -234,11 +234,7 @@ export type OidcPublisherMatch =
   | {
       ok: false;
       reason:
-        | "bad-claims"
-        | "reusable-workflow"
-        | "no-match"
-        | "environment-mismatch"
-        | "owner-mismatch";
+        "bad-claims" | "reusable-workflow" | "no-match" | "environment-mismatch" | "owner-mismatch";
     };
 
 /** Columns/join shared by every `oidc_publishers` read. */
@@ -527,8 +523,7 @@ export class AuthDb {
 
   getUser(id: number): PublicUser | null {
     const row = this.db.prepare(`SELECT ${PUBLIC_USER_COLS} FROM users WHERE id = ?`).get(id) as
-      | PublicUserRow
-      | undefined;
+      PublicUserRow | undefined;
     return row ? toPublicUser(row) : null;
   }
 
@@ -584,8 +579,7 @@ export class AuthDb {
       return { ok: false, reason: "weak-new" };
     }
     const row = this.db.prepare("SELECT password_hash FROM users WHERE id = ?").get(userId) as
-      | { password_hash: string }
-      | undefined;
+      { password_hash: string } | undefined;
     if (!row) return { ok: false, reason: "no-user" };
     if (!(await verifyPassword(currentPassword, row.password_hash))) {
       return { ok: false, reason: "wrong-current" };
@@ -868,8 +862,7 @@ export class AuthDb {
       projectId != null
         ? ((
             this.db.prepare("SELECT name FROM projects WHERE id = ?").get(projectId) as
-              | { name: string }
-              | undefined
+              { name: string } | undefined
           )?.name ?? null)
         : null;
     return {
@@ -977,8 +970,7 @@ export class AuthDb {
 
   getOidcPublisher(id: number): PublicOidcPublisher | null {
     const row = this.db.prepare(`${OIDC_PUBLISHER_SELECT} WHERE pub.id = ?`).get(id) as
-      | PublicOidcPublisher
-      | undefined;
+      PublicOidcPublisher | undefined;
     return row ?? null;
   }
 

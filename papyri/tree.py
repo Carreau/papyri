@@ -757,6 +757,10 @@ class DirectiveVisiter(TreeReplacer):
             "versionadded": versionadded_handler,
             "versionchanged": versionchanged_handler,
             "deprecated": deprecated_handler,
+            # Sphinx >= 7.3 hyphenated spellings of the three above.
+            "version-added": versionadded_handler,
+            "version-changed": versionchanged_handler,
+            "version-deprecated": deprecated_handler,
             "code-block": code_handler,
             # Docutils alias of ``code-block``; common in IPython/Sphinx docs
             # as ``.. sourcecode:: ipython``.
@@ -1150,7 +1154,24 @@ class DirectiveVisiter(TreeReplacer):
             _MISSING_DIRECTIVES.append(directive.name)
             log.debug("TODO: %s", directive.name)
 
-        return [Directive.from_unprocessed(directive)]
+        # Kept verbatim in the lenient bundle; pack cannot encode it (no CBOR
+        # tag). Visit the body first so nested directives are dispatched too
+        # and no in-memory ``UnprocessedDirective`` survives inside it.
+        children = [
+            new
+            for child in directive.children
+            if child is not None
+            for new in self.generic_visit(child)
+        ]
+        return [
+            Directive(
+                directive.name,
+                directive.args,
+                directive.options,
+                directive.value,
+                children,
+            )
+        ]
 
     def _resolve(self, loc: frozenset[str], text: str) -> RefInfo:
         """

@@ -792,6 +792,44 @@ def test_seealso_directive_empty_content_produces_admonition() -> None:
     assert out[0].kind == "seealso"
 
 
+def test_seealso_field_list_body_is_content_not_options() -> None:
+    # scipy.special: the body's first line looks like a field list, so the
+    # parser hands it over as an option. It is body text; this used to trip
+    # ``assert not options`` and drop the whole module page.
+    from papyri.ts import parse
+
+    src = (
+        b"Title\n=====\n\n"
+        b".. seealso::\n"
+        b"   :mod:`scipy.stats`: Friendly versions of these functions.\n"
+    )
+    (section,) = parse(src, "test")
+    (ud,) = section.children
+    assert isinstance(ud, UnprocessedDirective)
+    assert ud.options  # the parser quirk this test guards against
+    (out,) = _make_visitor().visit(section).children
+    assert isinstance(out, Admonition)
+    assert "Friendly" in repr(out)
+
+
+@pytest.mark.parametrize(
+    "name, kind",
+    [
+        ("version-added", "versionadded"),
+        ("version-changed", "versionchanged"),
+        ("version-deprecated", "deprecated"),
+    ],
+)
+def test_hyphenated_version_directives(name: str, kind: str) -> None:
+    # Sphinx >= 7.3 spellings (astropy uses ``.. version-changed::``).
+    from papyri.ts import parse
+
+    (section,) = parse(f"T\n=\n\n.. {name}:: 1.0\n\n   body\n".encode(), "t")
+    (out,) = _make_visitor().visit(section).children
+    assert isinstance(out, Admonition)
+    assert out.kind == kind
+
+
 # ---------------------------------------------------------------------------
 # :ref: role resolution via doc_targets
 # ---------------------------------------------------------------------------

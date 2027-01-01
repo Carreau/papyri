@@ -110,6 +110,7 @@ from .nodes import (
 )
 from .numpydoc_compat import NumpyDocString
 from .signature import Signature as ObjectSignature
+from .signature import callable_kind
 from .toc import make_tree
 from .tokens import _add_classes, parse_script
 from .tree import GenVisitor
@@ -1520,6 +1521,9 @@ class Gen:
                 sig = ObjectSignature.from_str(ss)
                 if sig is not None:
                     blob.signature = sig.to_node()
+                    # The text only gives the parameters; whether this is
+                    # e.g. a coroutine function is known from the object.
+                    blob.signature.kind = callable_kind(target_item)
             except TextSignatureParsingFailed:
                 # this really fails often when the first line is not Signature.
                 # or when numpy has the def f(,...[a,b,c]) optional parameter.

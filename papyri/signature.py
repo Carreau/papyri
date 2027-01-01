@@ -88,6 +88,20 @@ def clean_hexaddress(s: str) -> str:
     return new
 
 
+def callable_kind(obj: Any) -> str:
+    """Return the ``SignatureNode.kind`` of ``obj``."""
+    if inspect.iscoroutinefunction(obj):
+        return "coroutine function"
+    if inspect.isasyncgenfunction(obj):
+        return "async_generator function"
+    if inspect.isgeneratorfunction(obj):
+        return "generator function"
+    if inspect.isbuiltin(obj):
+        return "built-in function"
+    # Also classes, and callables of other types such as numpy's histogram2d.
+    return "function"
+
+
 class Signature:
     """A wrapper around inspect utilities."""
 
@@ -125,22 +139,6 @@ class Signature:
         )
 
     def to_node(self) -> SignatureNode:
-        kind = ""
-        if inspect.isfunction(self.target_item):
-            kind = "function"
-        if inspect.isbuiltin(self.target_item):
-            kind = "built-in function"
-        if inspect.isgeneratorfunction(self.target_item):
-            kind = "generator function"
-        if inspect.isasyncgenfunction(self.target_item):
-            kind = "async_generator function"
-        if inspect.iscoroutinefunction(self.target_item):
-            kind = "coroutine function"
-        if kind == "":
-            kind = "function"
-            # TODO: fix this, things like numpy's histogram2d's are weird
-            # assert False, f"Unknown kind for {self.target_item}"
-
         # Why do we want to make sure this is not a coroutine?
         # What is special about a coroutine in this context?
         assert not inspect.iscoroutine(self.target_item)
@@ -169,9 +167,8 @@ class Signature:
                     ),
                 )
             )
-        assert isinstance(kind, str)
         return SignatureNode(
-            kind=kind,
+            kind=callable_kind(self.target_item),
             parameters=parameters,
             return_annotation=(
                 _empty

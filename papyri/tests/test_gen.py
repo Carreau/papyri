@@ -83,6 +83,29 @@ def test_item_type_of_class_ignores_metaclass(target: type) -> None:
     assert doc.item_type == "class"
 
 
+def test_docstring_signature_keeps_async_kind() -> None:
+    async def fetch(*args: Any) -> None:
+        """fetch(url, timeout)
+
+        Get a page.
+        """
+
+    config = Config(execute_doctests=False, infer=False)
+    gen = Gen(dummy_progress=True, config=config)
+    docstring, _, api_object = gen.extract_docstring(qa="x:fetch", target_item=fetch)
+    doc, _figs = gen.prepare_doc_for_one_object(
+        fetch,
+        NumpyDocString(docstring),
+        qa="x:fetch",
+        config=config,
+        aliases=[],
+        api_object=api_object,
+    )
+    assert doc.signature is not None
+    assert [p.name for p in doc.signature.parameters] == ["url", "timeout"]
+    assert doc.signature.kind == "coroutine function"
+
+
 def test_class_info() -> None:
     def refs(cls: type) -> tuple[list[Any], Any]:
         info = _class_info(cls, {"papyri.nodes:Text"}, "papyri")
